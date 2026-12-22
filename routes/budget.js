@@ -12,6 +12,8 @@ const {
   createShareLink,
   acceptShare,
   createBudgetsBulk,
+  getBudgetFunds,
+  addBudgetFunds,
 } = require("../controllers/budgetController");
 const { verifyJWT } = require("../middleware/authMiddleware");
 const { writeLimiter } = require("../middleware/rateLimiter");
@@ -19,6 +21,8 @@ const { writeLimiter } = require("../middleware/rateLimiter");
 // Protect budget endpoints: users must be authenticated. Admins still can access all.
 // GET /api/budgets?category=dam-hoi|dam-cuoi
 router.get("/", verifyJWT, getBudgets);
+router.get("/funds", verifyJWT, getBudgetFunds);
+router.post("/funds", verifyJWT, writeLimiter, addBudgetFunds);
 
 // POST /api/budgets
 router.post("/", verifyJWT, writeLimiter, createBudget);

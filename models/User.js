@@ -13,6 +13,10 @@ const userSchema = new mongoose.Schema(
       type: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
       default: [],
     },
+    budgetFunds: {
+      damHoi: { type: Number, default: null },
+      damCuoi: { type: Number, default: null },
+    },
   },
   { timestamps: true },
 );

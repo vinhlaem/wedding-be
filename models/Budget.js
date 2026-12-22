@@ -53,6 +53,7 @@ const budgetSchema = new mongoose.Schema(
       default: 0,
       min: 0,
     },
+    trackedDepositPaid: { type: Number, default: null, min: 0 },
     remainingCost: {
       type: Number,
       default: 0,

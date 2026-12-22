@@ -4,6 +4,44 @@ const User = require("../models/User");
 const VALID_CATEGORIES = ["dam-hoi", "dam-cuoi"];
 const VALID_STATUSES = ["chua-coc", "da-coc-mot-phan", "hoan-thanh"];
 
+const getBudgetFunds = async (req, res) => {
+  try {
+    const ownerId = req.user.sub;
+    const owner = await User.findById(ownerId, { budgetFunds: 1 }).lean();
+    const budgets = await Budget.find({ owner: ownerId }, { category: 1, depositPaid: 1, trackedDepositPaid: 1 }).lean();
+    const result = {};
+    for (const category of VALID_CATEGORIES) {
+      const key = category === "dam-hoi" ? "damHoi" : "damCuoi";
+      const fund = owner?.budgetFunds?.[key];
+      const started = fund != null;
+      const paidSinceStart = started ? budgets.filter((b) => b.category === category).reduce((sum, b) => sum + Math.max(0, (b.depositPaid || 0) - (b.trackedDepositPaid ?? 0)), 0) : 0;
+      result[category] = Number(fund || 0) - paidSinceStart;
+    }
+    res.set("Cache-Control", "no-store");
+    res.json({ success: true, data: result });
+  } catch (error) { res.status(500).json({ success: false, message: error.message }); }
+};
+
+const addBudgetFunds = async (req, res) => {
+  try {
+    const { category, amount } = req.body || {};
+    const value = Number(amount);
+    if (!VALID_CATEGORIES.includes(category) || !Number.isFinite(value) || value <= 0) return res.status(400).json({ success: false, message: "Invalid category or amount" });
+    const ownerId = req.user.sub;
+    const key = category === "dam-hoi" ? "damHoi" : "damCuoi";
+    const owner = await User.findById(ownerId);
+    if (!owner) return res.status(404).json({ success: false, message: "Workspace not found" });
+    const current = owner.budgetFunds?.[key];
+    if (current == null) {
+      const existing = await Budget.find({ owner: ownerId, category }, { depositPaid: 1, trackedDepositPaid: 1 });
+      for (const item of existing) { item.trackedDepositPaid = item.depositPaid || 0; await item.save(); }
+      owner.set(`budgetFunds.${key}`, value);
+    } else owner.set(`budgetFunds.${key}`, current + value);
+    await owner.save();
+    res.json({ success: true, data: { [category]: owner.budgetFunds.get(key) } });
+  } catch (error) { res.status(500).json({ success: false, message: error.message }); }
+};
+
 /**
  * Sync estimatedCost from the default vendor price.
  * Falls back to baseEstimatedCost when no vendors remain.
@@ -303,6 +341,17 @@ const updateBudget = async (req, res) => {
     const depNum =
       payload.depositPaid != null ? payload.depositPaid : existing.depositPaid;
     payload.remainingCost = Math.max(0, estNum - depNum);
+
+    // Once a category fund is initialized, count only payment increases from its baseline.
+    const fundOwnerId = existing.owner || requester.sub;
+    const fundOwner = await User.findById(fundOwnerId, { budgetFunds: 1 }).lean();
+    const fundKey = existing.category === "dam-hoi" ? "damHoi" : "damCuoi";
+    if (fundOwner?.budgetFunds?.[fundKey] != null && existing.trackedDepositPaid == null) {
+      payload.trackedDepositPaid = existing.depositPaid || 0;
+    }
+    if (payload.category != null && payload.category !== existing.category) {
+      return res.status(400).json({ success: false, message: "Cannot change category of a budget item" });
+    }
 
     const budget = await Budget.findByIdAndUpdate(id, payload, {
       new: true,
@@ -654,6 +703,8 @@ const acceptShare = async (req, res) => {
 };
 
 module.exports = {
+  getBudgetFunds,
+  addBudgetFunds,
   getBudgets,
   createBudget,
   createBudgetsBulk,
