@@ -67,6 +67,7 @@ function syncEstimatedCost(budget) {
 
 const BUDGET_PROJECTION = {
   category: 1,
+  sortOrder: 1,
   itemName: 1,
   estimatedCost: 1,
   depositPaid: 1,
@@ -110,13 +111,30 @@ const getBudgets = async (req, res) => {
     }
 
     const budgets = await Budget.find(filter, BUDGET_PROJECTION)
-      .sort({ createdAt: 1 })
+      .sort({ category: 1, sortOrder: 1, createdAt: 1 })
       .lean();
     res.set("Cache-Control", "no-store");
     res.status(200).json({ success: true, data: budgets });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
+};
+
+const reorderBudgets = async (req, res) => {
+  try {
+    const { category, orderedIds } = req.body || {};
+    if (!VALID_CATEGORIES.includes(category) || !Array.isArray(orderedIds) || orderedIds.some((id) => typeof id !== "string")) {
+      return res.status(400).json({ success: false, message: "Invalid order" });
+    }
+    const requester = req.user || {};
+    const ownerIds = requester.role === "admin" ? undefined : await getAccessibleOwnerIds(requester.sub);
+    const filter = { category, _id: { $in: orderedIds } };
+    if (ownerIds) filter.owner = { $in: ownerIds };
+    const found = await Budget.find(filter, { _id: 1 }).lean();
+    if (found.length !== orderedIds.length) return res.status(403).json({ success: false, message: "Some budget items are unavailable" });
+    await Promise.all(orderedIds.map((id, index) => Budget.updateOne({ _id: id, category }, { $set: { sortOrder: index } })));
+    res.json({ success: true, data: true });
+  } catch (error) { res.status(500).json({ success: false, message: error.message }); }
 };
 
 const createBudget = async (req, res) => {
@@ -153,10 +171,11 @@ const createBudget = async (req, res) => {
 
     const estNum = Number(estimatedCost);
     const depNum = depositPaid != null ? Number(depositPaid) : 0;
-
     const ownerId = req.user && req.user.sub;
+    const last = await Budget.findOne({ owner: ownerId, category }, { sortOrder: 1 }).sort({ sortOrder: -1, createdAt: -1 }).lean();
     const budget = await Budget.create({
       category,
+      sortOrder: (last?.sortOrder ?? -1) + 1,
       itemName: itemName.trim(),
       estimatedCost: estNum,
       baseEstimatedCost: estNum,
@@ -187,6 +206,12 @@ const createBudgetsBulk = async (req, res) => {
     }
 
     const ownerId = req.user && req.user.sub;
+
+    const nextOrders = {};
+    for (const category of VALID_CATEGORIES) {
+      const last = await Budget.findOne({ owner: ownerId, category }, { sortOrder: 1 }).sort({ sortOrder: -1, createdAt: -1 }).lean();
+      nextOrders[category] = (last?.sortOrder ?? -1) + 1;
+    }
 
     const validBudgets = [];
     const errors = [];
@@ -229,6 +254,7 @@ const createBudgetsBulk = async (req, res) => {
 
       validBudgets.push({
         category,
+        sortOrder: nextOrders[category]++,
         itemName: itemName.trim(),
         estimatedCost: estNum,
         baseEstimatedCost: estNum,
@@ -703,6 +729,7 @@ const acceptShare = async (req, res) => {
 };
 
 module.exports = {
+  reorderBudgets,
   getBudgetFunds,
   addBudgetFunds,
   getBudgets,

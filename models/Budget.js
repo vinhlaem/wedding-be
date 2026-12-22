@@ -33,6 +33,7 @@ const budgetSchema = new mongoose.Schema(
       required: true,
       enum: VALID_CATEGORIES,
     },
+    sortOrder: { type: Number, default: 0, index: true },
     itemName: {
       type: String,
       required: true,

@@ -14,6 +14,7 @@ const {
   createBudgetsBulk,
   getBudgetFunds,
   addBudgetFunds,
+  reorderBudgets,
 } = require("../controllers/budgetController");
 const { verifyJWT } = require("../middleware/authMiddleware");
 const { writeLimiter } = require("../middleware/rateLimiter");
@@ -23,6 +24,7 @@ const { writeLimiter } = require("../middleware/rateLimiter");
 router.get("/", verifyJWT, getBudgets);
 router.get("/funds", verifyJWT, getBudgetFunds);
 router.post("/funds", verifyJWT, writeLimiter, addBudgetFunds);
+router.put("/reorder", verifyJWT, writeLimiter, reorderBudgets);
 
 // POST /api/budgets
 router.post("/", verifyJWT, writeLimiter, createBudget);
